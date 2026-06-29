@@ -47,9 +47,9 @@ GROVE_Y      = [3.9, 14.6, 29.0, 41.9]  # Y centre from board bottom edge
 GROVE_BODY_W = 10.0   # connector body width along board Y-axis
 GROVE_H      = 5.5    # connector height above PCB top surface
 
-# Bottom 2-pin screw terminal
-TERM_W = 18.3   # width – from drawing
-TERM_H = 9.0    # height above PCB surface (estimated)
+# Bottom USB Type-C connector
+USB_W = 10.0   # width (Type-C ~9mm + clearance)
+USB_H = 4.5    # height above PCB surface (Type-C ~3.5mm + clearance)
 
 # ── Case parameters ───────────────────────────────────────────────────────────
 
@@ -64,7 +64,7 @@ BOSS_ID   = 3.2    # boss through-hole for M3 self-tapping screw
 TOP_CLEAR = 2.0    # air gap above tallest component
 
 # Derived dimensions
-COMP_H_MAX = max(GROVE_H, TERM_H)               # = 9.0
+COMP_H_MAX = max(GROVE_H, USB_H)                # = 5.5
 CI_W = BOARD_W + 2 * GAP                         # case inner width  = 48.7
 CI_H = BOARD_H + 2 * GAP                         # case inner height = 55.4
 CI_D = BOSS_H + BOARD_T + COMP_H_MAX + TOP_CLEAR  # case inner depth  = 17.6
@@ -134,25 +134,13 @@ def make_case_bottom() -> Part:
             with Locations((cx, cy, 0)):
                 Cylinder(BOSS_ID / 2, CO_D + 0.01, align=_MIN, mode=Mode.SUBTRACT)
 
-        # 5 – left wall: Grove connector openings
-        #     Each opening spans full wall+gap depth so cables can reach the PCB edge.
-        cut_x = -CO_W / 2 + (WALL + GAP) / 2
-        for gy in GROVE_Y:
-            cy  = gy - BOARD_H / 2                  # Y centre in case coords
-            cz  = BOARD_Z + BOARD_T + GROVE_H / 2   # Z centre of opening
-            with Locations((cut_x, cy, cz)):
-                Box(WALL + GAP + 0.02,
-                    GROVE_BODY_W + 1.0,
-                    GROVE_H + 1.0,
-                    mode=Mode.SUBTRACT)
-
-        # 6 – bottom wall: screw terminal opening
+        # 5 – bottom wall: USB Type-C opening
         cut_y = -CO_H / 2 + (WALL + GAP) / 2
-        cz    = BOARD_Z + BOARD_T + TERM_H / 2
+        cz    = BOARD_Z + BOARD_T + USB_H / 2
         with Locations((0, cut_y, cz)):
-            Box(TERM_W + 1.0,
+            Box(USB_W + 1.0,
                 WALL + GAP + 0.02,
-                TERM_H + 1.0,
+                USB_H + 1.0,
                 mode=Mode.SUBTRACT)
 
     return bp.part
