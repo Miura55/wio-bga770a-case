@@ -38,14 +38,9 @@ HOLE_D = 3.0
 HOLES  = [                              # (x from left edge, y from bottom edge)
     (3.6,             2.9),             # bottom-left
     (BOARD_W - 3.4,   2.9),             # bottom-right
-    (3.6,             2.9 + 45.9),      # top-left  (y = 48.8)
-    (BOARD_W - 3.4,   2.9 + 45.9),     # top-right
+    (3.9,             BOARD_H - 3.9),   # top-left  (y = 50.9)
+    (BOARD_W - 3.9,   BOARD_H - 3.9),   # top-right (y = 50.9)
 ]
-
-# Left-side Grove connectors (4-pin 2 mm pitch)
-GROVE_Y      = [3.9, 14.6, 29.0, 41.9]  # Y centre from board bottom edge
-GROVE_BODY_W = 10.0   # connector body width along board Y-axis
-GROVE_H      = 5.5    # connector height above PCB top surface
 
 # Bottom USB Type-C connector
 USB_W = 10.0   # width (Type-C ~9mm + clearance)
@@ -56,15 +51,19 @@ USB_H = 4.5    # height above PCB surface (Type-C ~3.5mm + clearance)
 WALL      = 2.5    # wall thickness
 FLOOR     = 2.0    # bottom floor thickness
 GAP       = 0.3    # clearance between board edge and inner wall
-LID_T     = 2.0    # lid plate thickness
-LID_LIP_D = 3.0    # depth of inner locating lip on lid
-BOSS_OD   = 6.0    # mounting boss outer diameter
-BOSS_H    = 5.0    # boss height – PCB bottom face rests on top of boss
-BOSS_ID   = 3.2    # boss through-hole for M3 self-tapping screw
-TOP_CLEAR = 2.0    # air gap above tallest component
+LID_T       = 2.0    # lid plate thickness
+LID_LIP_D   = 3.0    # depth of inner locating lip on lid
+BOSS_OD     = 6.0    # mounting boss outer diameter
+BOSS_H      = 5.0    # boss height – PCB bottom face rests on top of boss
+BOSS_ID     = 3.2    # boss through-hole for M3 self-tapping screw
+TOP_CLEAR   = 2.0    # air gap above tallest component
+CLIP_W      = 4.0    # snap-fit clip width
+CLIP_H      = 1.5    # snap-fit clip height (protrusion)
+CLIP_D      = 3.0    # snap-fit clip depth
+CLIP_OFFSET = 0.2    # clearance for snap-fit engagement
 
 # Derived dimensions
-COMP_H_MAX = max(GROVE_H, USB_H)                # = 5.5
+COMP_H_MAX = USB_H                              # = 4.5
 CI_W = BOARD_W + 2 * GAP                         # case inner width  = 48.7
 CI_H = BOARD_H + 2 * GAP                         # case inner height = 55.4
 CI_D = BOSS_H + BOARD_T + COMP_H_MAX + TOP_CLEAR  # case inner depth  = 17.6
@@ -110,8 +109,8 @@ def make_case_bottom() -> Part:
     • Hollow interior pocket (FLOOR remains solid)
     • M3 mounting bosses at PCB hole positions
     • Through-holes for M3 self-tapping screws
-    • Left-wall openings for 4× Grove connectors
-    • Bottom-wall opening for the 2-pin screw terminal
+    • Bottom-wall opening for USB Type-C connector
+    • Snap-fit clip slots on top rim for lid retention
     """
     with BuildPart() as bp:
         # 1 – outer shell
@@ -143,16 +142,34 @@ def make_case_bottom() -> Part:
                 USB_H + 1.0,
                 mode=Mode.SUBTRACT)
 
+        # 6 – snap-fit clip slots on top rim (4 positions: mid-points of each wall)
+        clip_positions = [
+            (0, CO_H / 2, CO_D - CLIP_H),           # top wall
+            (0, -CO_H / 2, CO_D - CLIP_H),          # bottom wall
+            (CO_W / 2, 0, CO_D - CLIP_H),           # right wall
+            (-CO_W / 2, 0, CO_D - CLIP_H),          # left wall
+        ]
+        for cx, cy, cz in clip_positions:
+            # Skip bottom wall if it interferes with USB opening
+            if cy == -CO_H / 2:
+                continue
+            with Locations((cx, cy, cz)):
+                # Create horizontal slot for clip to snap into
+                if cx == 0:  # top/bottom walls - slot runs along X
+                    Box(CLIP_W, WALL + 0.02, CLIP_H + CLIP_OFFSET + 0.01,
+                        align=_MIN, mode=Mode.SUBTRACT)
+                else:  # left/right walls - slot runs along Y
+                    Box(WALL + 0.02, CLIP_W, CLIP_H + CLIP_OFFSET + 0.01,
+                        align=_MIN, mode=Mode.SUBTRACT)
+
     return bp.part
 
 
 def make_case_lid() -> Part:
     """
-    Flat lid with an inner locating lip.
+    Flat lid with an inner locating lip and snap-fit clips.
     Print face-down (plate at Z = 0, lip at Z = LID_T pointing up).
-    Flip when assembling – the lip slides inside the case rim.
-
-    M3 screw holes are at the same XY positions as the boss through-holes.
+    Flip when assembling – the lip slides inside the case rim, clips snap into slots.
     """
     lip_w  = CI_W - 0.6        # outer lip width  (0.3 mm clearance each side)
     lip_h  = CI_H - 0.6        # outer lip height
@@ -170,12 +187,18 @@ def make_case_lid() -> Part:
             # hollow the lip
             Box(lip_iw, lip_ih, LID_LIP_D + 0.01, align=_MIN, mode=Mode.SUBTRACT)
 
-        # 3 – M3 clearance holes through plate + lip base
-        for hx, hy in HOLES:
-            cx, cy = _bc(hx, hy)
-            with Locations((cx, cy, 0)):
-                Cylinder(BOSS_ID / 2, LID_T + LID_LIP_D + 0.01,
-                         align=_MIN, mode=Mode.SUBTRACT)
+        # 3 – snap-fit clips on outer edge (match case bottom slot positions)
+        clip_positions = [
+            (0, CO_H / 2, LID_T),                   # top wall
+            (CO_W / 2, 0, LID_T),                   # right wall
+            (-CO_W / 2, 0, LID_T),                  # left wall
+        ]
+        for cx, cy, cz in clip_positions:
+            with Locations((cx, cy, cz)):
+                if cx == 0:  # top wall - clip extends along Y
+                    Box(CLIP_W, WALL, CLIP_D, align=_MIN)
+                else:  # left/right walls - clip extends along X
+                    Box(WALL, CLIP_W, CLIP_D, align=_MIN)
 
     return bp.part
 
