@@ -51,16 +51,15 @@ USB_H = 4.5    # height above PCB surface (Type-C ~3.5mm + clearance)
 WALL      = 2.5    # wall thickness
 FLOOR     = 2.0    # bottom floor thickness
 GAP       = 0.3    # clearance between board edge and inner wall
-LID_T       = 2.0    # lid plate thickness
-LID_LIP_D   = 3.0    # depth of inner locating lip on lid
 BOSS_OD     = 6.0    # mounting boss outer diameter
 BOSS_H      = 5.0    # boss height – PCB bottom face rests on top of boss
 BOSS_ID     = 3.2    # boss through-hole for M3 self-tapping screw
 TOP_CLEAR   = 2.0    # air gap above tallest component
-CLIP_W      = 4.0    # snap-fit clip width
-CLIP_H      = 1.5    # snap-fit clip height (protrusion)
-CLIP_D      = 3.0    # snap-fit clip depth
-CLIP_OFFSET = 0.2    # clearance for snap-fit engagement
+RAIL_W      = 1.2    # rail groove depth from inner wall face (X direction)
+RAIL_H      = 3.0    # rail groove height in Z
+RAIL_LIP    = 1.5    # wall material above groove — closes the channel top
+SLIDE_GAP   = 0.3    # clearance for smooth lid sliding
+PULL_TAB    = 8.0    # extra lid length at open end (+Y) for gripping
 
 # Derived dimensions
 COMP_H_MAX = USB_H                              # = 4.5
@@ -69,7 +68,7 @@ CI_H = BOARD_H + 2 * GAP                         # case inner height = 55.4
 CI_D = BOSS_H + BOARD_T + COMP_H_MAX + TOP_CLEAR  # case inner depth  = 17.6
 CO_W = CI_W + 2 * WALL                           # case outer width  = 53.7
 CO_H = CI_H + 2 * WALL                           # case outer height = 60.4
-CO_D = CI_D + FLOOR                              # case outer depth  = 19.6
+CO_D = CI_D + FLOOR + RAIL_H + RAIL_LIP          # inner + floor + groove channel + lip
 BOARD_Z = FLOOR + BOSS_H                         # Z of PCB bottom face = 7.0
 
 # XY-centred, Z bottom at placement point
@@ -100,40 +99,50 @@ def make_pcb() -> Part:
 
 def make_case_bottom() -> Part:
     """
-    Lower case half.
+    Lower case half with slide-lid rails.
     XY-centred; Z = 0 at outer bottom face.
     PCB bottom face sits at Z = FLOOR + BOSS_H = 7.0 mm.
+    +Y wall is open (slide entry); −Y wall is closed (USB opening there).
+    Rail grooves run along Y on the inner face of the left (+X) and right (−X) walls.
 
     Features:
-    • Rounded outer corners (fillet radius = BOARD_FILLET + WALL)
-    • Hollow interior pocket (FLOOR remains solid)
-    • M3 mounting bosses at PCB hole positions
-    • Through-holes for M3 self-tapping screws
-    • Bottom-wall opening for USB Type-C connector
-    • Snap-fit clip slots on top rim for lid retention
+    • Rounded outer corners
+    • Hollow interior pocket (FLOOR solid)
+    • M3 mounting bosses and through-holes
+    • −Y wall opening for USB Type-C connector
+    • Rail groove cut into left/right inner wall at top (for sliding lid)
+    • +Y wall absent (open end for slide entry)
     """
     with BuildPart() as bp:
-        # 1 – outer shell
+        # 1 – outer shell (−Y wall closed, +Y wall will be opened)
         Box(CO_W, CO_H, CO_D, align=_MIN)
         fillet(bp.edges().filter_by(Axis.Z), BOARD_FILLET + WALL)
 
-        # 2 – hollow interior from FLOOR upward
+        # 2 – hollow interior from FLOOR all the way to case top.
+        # LIP (Z = CO_D-RAIL_LIP ~ CO_D) exists only in the outer wall ring
+        # (X = ±CI_W/2 ~ ±CO_W/2), which this CI_W-wide cut never touches.
         with Locations((0, 0, FLOOR)):
-            Box(CI_W, CI_H, CI_D + 0.01, align=_MIN, mode=Mode.SUBTRACT)
+            Box(CI_W, CI_H, CO_D - FLOOR + 0.01, align=_MIN, mode=Mode.SUBTRACT)
 
-        # 3 – mounting bosses (union inside pocket)
+        # 3 – slot in +Y wall at groove level — centred on the wall mid-plane
+        groove_z = CO_D - RAIL_LIP - RAIL_H
+        wall_mid_y = CI_H / 2 + WALL / 2
+        with Locations((0, wall_mid_y, groove_z + RAIL_H / 2)):
+            Box(CI_W + 2 * RAIL_W, WALL + 0.02, RAIL_H, mode=Mode.SUBTRACT)
+
+        # 4 – mounting bosses
         for hx, hy in HOLES:
             cx, cy = _bc(hx, hy)
             with Locations((cx, cy, FLOOR)):
                 Cylinder(BOSS_OD / 2, BOSS_H, align=_MIN)
 
-        # 4 – M3 screw through-holes (floor + boss)
+        # 5 – M3 blind holes in boss tops (screw enters from above through PCB hole)
         for hx, hy in HOLES:
             cx, cy = _bc(hx, hy)
-            with Locations((cx, cy, 0)):
-                Cylinder(BOSS_ID / 2, CO_D + 0.01, align=_MIN, mode=Mode.SUBTRACT)
+            with Locations((cx, cy, FLOOR)):
+                Cylinder(BOSS_ID / 2, BOSS_H + 0.01, align=_MIN, mode=Mode.SUBTRACT)
 
-        # 5 – bottom wall: USB Type-C opening
+        # 6 – −Y wall: USB Type-C opening
         cut_y = -CO_H / 2 + (WALL + GAP) / 2
         cz    = BOARD_Z + BOARD_T + USB_H / 2
         with Locations((0, cut_y, cz)):
@@ -142,63 +151,37 @@ def make_case_bottom() -> Part:
                 USB_H + 1.0,
                 mode=Mode.SUBTRACT)
 
-        # 6 – snap-fit clip slots on top rim (4 positions: mid-points of each wall)
-        clip_positions = [
-            (0, CO_H / 2, CO_D - CLIP_H),           # top wall
-            (0, -CO_H / 2, CO_D - CLIP_H),          # bottom wall
-            (CO_W / 2, 0, CO_D - CLIP_H),           # right wall
-            (-CO_W / 2, 0, CO_D - CLIP_H),          # left wall
-        ]
-        for cx, cy, cz in clip_positions:
-            # Skip bottom wall if it interferes with USB opening
-            if cy == -CO_H / 2:
-                continue
-            with Locations((cx, cy, cz)):
-                # Create horizontal slot for clip to snap into
-                if cx == 0:  # top/bottom walls - slot runs along X
-                    Box(CLIP_W, WALL + 0.02, CLIP_H + CLIP_OFFSET + 0.01,
-                        align=_MIN, mode=Mode.SUBTRACT)
-                else:  # left/right walls - slot runs along Y
-                    Box(WALL + 0.02, CLIP_W, CLIP_H + CLIP_OFFSET + 0.01,
-                        align=_MIN, mode=Mode.SUBTRACT)
+        # 7 – rail grooves on left (+X) and right (−X) walls.
+        # Strategy: cut RAIL_W extra width beyond the inner pocket for RAIL_H height,
+        # leaving RAIL_LIP solid above and inner pocket below → closed channel.
+        # groove_z = top of inner pocket = FLOOR + CI_D + RAIL_H ... wait, we need
+        # the groove to sit ABOVE the inner pocket. Pocket top = FLOOR+CI_D+RAIL_H,
+        # groove sits at same Z: FLOOR+CI_D to FLOOR+CI_D+RAIL_H, wider than pocket.
+        groove_bot_z = FLOOR + CI_D
+        for sign in (+1, -1):
+            # Cut from CI_W/2 outward by RAIL_W, full CI_H length, RAIL_H tall
+            groove_cx = sign * (CI_W / 2 + RAIL_W / 2)
+            with Locations((groove_cx, 0, groove_bot_z + RAIL_H / 2)):
+                Box(RAIL_W, CI_H, RAIL_H, mode=Mode.SUBTRACT)
 
     return bp.part
 
 
 def make_case_lid() -> Part:
     """
-    Flat lid with an inner locating lip and snap-fit clips.
-    Print face-down (plate at Z = 0, lip at Z = LID_T pointing up).
-    Flip when assembling – the lip slides inside the case rim, clips snap into slots.
+    Slide lid: flat plate that slots into the enclosed channel grooves.
+    The grooves are closed top and bottom, so the lid cannot shift in Z.
+    Width fits groove-to-groove with SLIDE_GAP clearance each side.
+    Thickness fits groove height with SLIDE_GAP clearance top and bottom.
+    +Y end extends PULL_TAB beyond the case for gripping.
     """
-    lip_w  = CI_W - 0.6        # outer lip width  (0.3 mm clearance each side)
-    lip_h  = CI_H - 0.6        # outer lip height
-    lip_iw = lip_w - 2 * WALL  # inner hollow width
-    lip_ih = lip_h - 2 * WALL  # inner hollow height
+    lid_t = RAIL_H - 2 * SLIDE_GAP               # fits groove height with gap top+bottom
+    lid_w = CI_W + 2 * RAIL_W - 2 * SLIDE_GAP    # fits groove width with gap each X side
+    lid_h = CO_H + PULL_TAB                       # covers full case length + pull tab
 
     with BuildPart() as bp:
-        # 1 – flat plate
-        Box(CO_W, CO_H, LID_T, align=_MIN)
-        fillet(bp.edges().filter_by(Axis.Z), BOARD_FILLET + WALL)
-
-        # 2 – locating lip (hollow rectangular tube above the plate)
-        with Locations((0, 0, LID_T)):
-            Box(lip_w, lip_h, LID_LIP_D, align=_MIN)
-            # hollow the lip
-            Box(lip_iw, lip_ih, LID_LIP_D + 0.01, align=_MIN, mode=Mode.SUBTRACT)
-
-        # 3 – snap-fit clips on outer edge (match case bottom slot positions)
-        clip_positions = [
-            (0, CO_H / 2, LID_T),                   # top wall
-            (CO_W / 2, 0, LID_T),                   # right wall
-            (-CO_W / 2, 0, LID_T),                  # left wall
-        ]
-        for cx, cy, cz in clip_positions:
-            with Locations((cx, cy, cz)):
-                if cx == 0:  # top wall - clip extends along Y
-                    Box(CLIP_W, WALL, CLIP_D, align=_MIN)
-                else:  # left/right walls - clip extends along X
-                    Box(WALL, CLIP_W, CLIP_D, align=_MIN)
+        # centred on case XY origin when fully closed; pull tab extends beyond +Y end
+        Box(lid_w, lid_h, lid_t, align=_MIN)
 
     return bp.part
 
