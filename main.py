@@ -21,7 +21,7 @@ Output:
 """
 
 from build123d import (
-    Align, Axis, Box, BuildPart, Cylinder, Locations, Mode, Part,
+    Align, Axis, Box, BuildPart, Cylinder, Locations, Mode, Part, Sphere,
     export_stl, export_step, fillet,
 )
 from pathlib import Path
@@ -60,6 +60,7 @@ RAIL_H      = 3.0    # rail groove height in Z
 RAIL_LIP    = 1.5    # wall material above groove — closes the channel top
 SLIDE_GAP   = 0.3    # clearance for smooth lid sliding
 PULL_TAB    = 8.0    # extra lid length at open end (+Y) for gripping
+DETENT_R    = 1.2    # radius of spherical detent nub on rail LIP bottom
 
 # Derived dimensions
 COMP_H_MAX = USB_H                              # = 4.5
@@ -152,17 +153,19 @@ def make_case_bottom() -> Part:
                 mode=Mode.SUBTRACT)
 
         # 7 – rail grooves on left (+X) and right (−X) walls.
-        # Strategy: cut RAIL_W extra width beyond the inner pocket for RAIL_H height,
-        # leaving RAIL_LIP solid above and inner pocket below → closed channel.
-        # groove_z = top of inner pocket = FLOOR + CI_D + RAIL_H ... wait, we need
-        # the groove to sit ABOVE the inner pocket. Pocket top = FLOOR+CI_D+RAIL_H,
-        # groove sits at same Z: FLOOR+CI_D to FLOOR+CI_D+RAIL_H, wider than pocket.
         groove_bot_z = FLOOR + CI_D
         for sign in (+1, -1):
-            # Cut from CI_W/2 outward by RAIL_W, full CI_H length, RAIL_H tall
             groove_cx = sign * (CI_W / 2 + RAIL_W / 2)
             with Locations((groove_cx, 0, groove_bot_z + RAIL_H / 2)):
                 Box(RAIL_W, CI_H, RAIL_H, mode=Mode.SUBTRACT)
+
+        # 8 – spherical detent nubs on LIP bottom inside each rail groove.
+        nub_z  = CO_D - RAIL_LIP
+        nub_y  = -CI_H / 2 + DETENT_R + 2.0
+        for sign in (+1, -1):
+            nub_x = sign * (CI_W / 2 + RAIL_W / 2)
+            with Locations((nub_x, nub_y, nub_z)):
+                Sphere(DETENT_R)
 
     return bp.part
 
@@ -179,9 +182,21 @@ def make_case_lid() -> Part:
     lid_w = CI_W + 2 * RAIL_W - 2 * SLIDE_GAP    # fits groove width with gap each X side
     lid_h = CO_H + PULL_TAB                       # covers full case length + pull tab
 
+    # Lid is offset +Y by PULL_TAB/2 so:
+    #   −Y end aligns with case −Y outer wall  (leading / closed end)
+    #   +Y end extends PULL_TAB beyond case +Y wall (pull tab)
+    lid_offset_y = PULL_TAB / 2
+
     with BuildPart() as bp:
-        # centred on case XY origin when fully closed; pull tab extends beyond +Y end
-        Box(lid_w, lid_h, lid_t, align=_MIN)
+        with Locations((0, lid_offset_y, 0)):
+            Box(lid_w, lid_h, lid_t, align=_MIN)
+
+        # Spherical detent dimples on top face matching case nub positions.
+        dimple_x = CI_W / 2 + RAIL_W / 2
+        dimple_y = -CI_H / 2 + DETENT_R + 2.0
+        for sign in (+1, -1):
+            with Locations((sign * dimple_x, dimple_y, lid_t)):
+                Sphere(DETENT_R + SLIDE_GAP, mode=Mode.SUBTRACT)
 
     return bp.part
 
