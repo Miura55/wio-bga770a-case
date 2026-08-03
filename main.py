@@ -59,7 +59,7 @@ RAIL_W      = 1.2    # rail groove depth from inner wall face (X direction)
 RAIL_H      = 3.0    # rail groove height in Z
 RAIL_LIP    = 1.5    # wall material above groove — closes the channel top
 SLIDE_GAP   = 0.3    # clearance for smooth lid sliding
-PULL_TAB    = 8.0    # extra lid length at open end (+Y) for gripping
+PULL_TAB    = 0.0    # extra lid length at open end (+Y) for gripping
 DETENT_R    = 1.2    # radius of spherical detent nub on rail LIP bottom
 FINGER_R    = 4.0    # radius of circular through-hole on pull tab
 
@@ -153,14 +153,6 @@ def make_case_bottom() -> Part:
                 USB_H + 1.0,
                 mode=Mode.SUBTRACT)
 
-        # 7a – −Y wall slot for lid pull-tab (centred, at groove level).
-        _lid_w = CI_W + 2 * RAIL_W - 2 * SLIDE_GAP
-        _lid_t = RAIL_H - 2 * SLIDE_GAP
-        slot_z = groove_z + RAIL_H / 2
-        with Locations((0, -CO_H / 2, slot_z)):
-            Box(_lid_w + SLIDE_GAP * 2, WALL + 0.02, _lid_t + SLIDE_GAP * 2,
-                mode=Mode.SUBTRACT)
-
         # 7 – rail grooves on left (+X) and right (−X) walls.
         groove_bot_z = FLOOR + CI_D
         for sign in (+1, -1):
@@ -207,22 +199,12 @@ def make_case_lid() -> Part:
             with Locations((sign * dimple_x, dimple_y, lid_t)):
                 Sphere(DETENT_R + SLIDE_GAP, mode=Mode.SUBTRACT)
 
-        # Circular through-hole in the +Y pull-tab area for finger grip (closing push).
-        pull_tab_centre_y = lid_offset_y + CI_H / 2 + WALL / 2 + PULL_TAB / 2
-        with Locations((0, pull_tab_centre_y, 0)):
+        # Semicircular notch on +Y end face (cylinder centred on edge → half cuts in).
+        with Locations((0, lid_offset_y + lid_h / 2, 0)):
             Cylinder(FINGER_R, lid_t + 0.02, align=_MIN, mode=Mode.SUBTRACT)
 
-        # −Y pull-tab: extends beyond the closed end for opening pull.
-        # The lid body starts at lid_offset_y − lid_h/2 = −CO_H/2 (case −Y outer face),
-        # so we append a tab flush with the bottom of the lid.
-        neg_tab_y = -(CO_H / 2 + PULL_TAB / 2)
-        with Locations((0, neg_tab_y, 0)):
-            Box(lid_w, PULL_TAB, lid_t, align=_MIN)
-
-        # Semicircular notch on the −Y end: cylinder on Z axis, centred on the
-        # end face so exactly half cuts in → U-shaped scoop viewed from above.
-        neg_tab_end_y = -(CO_H / 2 + PULL_TAB)
-        with Locations((0, neg_tab_end_y, 0)):
+        # Semicircular notch on −Y end face.
+        with Locations((0, lid_offset_y - lid_h / 2, 0)):
             Cylinder(FINGER_R, lid_t + 0.02, align=_MIN, mode=Mode.SUBTRACT)
 
     return bp.part
