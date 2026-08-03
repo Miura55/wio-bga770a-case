@@ -56,12 +56,12 @@ BOSS_H      = 5.0    # boss height – PCB bottom face rests on top of boss
 BOSS_ID     = 3.2    # boss through-hole for M3 self-tapping screw
 TOP_CLEAR   = 2.0    # air gap above tallest component
 RAIL_W      = 1.2    # rail groove depth from inner wall face (X direction)
-RAIL_H      = 3.0    # rail groove height in Z
+RAIL_H      = 2.5    # rail groove height in Z
 RAIL_LIP    = 1.5    # wall material above groove — closes the channel top
 SLIDE_GAP   = 0.3    # clearance for smooth lid sliding
 PULL_TAB    = 0.0    # extra lid length at open end (+Y) for gripping
 DETENT_R    = 1.2    # radius of spherical detent nub on rail LIP bottom
-FINGER_R    = 4.0    # radius of circular through-hole on pull tab
+FINGER_R    = 2.0    # radius of semicircular finger notch on lid ends
 
 # Derived dimensions
 COMP_H_MAX = USB_H                              # = 4.5
