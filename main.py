@@ -60,8 +60,8 @@ RAIL_H      = 2.5    # rail groove height in Z
 RAIL_LIP    = 1.5    # wall material above groove — closes the channel top
 SLIDE_GAP   = 0.3    # clearance for smooth lid sliding
 PULL_TAB    = 0.0    # extra lid length at open end (+Y) for gripping
-DETENT_R    = 1.2    # radius of spherical detent nub on rail LIP bottom
-FINGER_R    = 2.0    # radius of semicircular finger notch on lid ends
+DETENT_R    = 0.6    # radius of spherical detent nub on rail LIP bottom
+FINGER_R    = 4.0    # radius of semicircular finger notch on lid ends
 
 # Derived dimensions
 COMP_H_MAX = USB_H                              # = 4.5
@@ -145,9 +145,11 @@ def make_case_bottom() -> Part:
                 Cylinder(BOSS_ID / 2, BOSS_H + 0.01, align=_MIN, mode=Mode.SUBTRACT)
 
         # 6 – −Y wall: USB Type-C opening
-        cut_y = -CO_H / 2 + (WALL + GAP) / 2
-        cz    = BOARD_Z + BOARD_T + USB_H / 2
-        with Locations((0, cut_y, cz)):
+        # X centre: 18.3 mm from left board edge → board-centre coords
+        usb_cx = 18.3 - BOARD_W / 2   # = -5.75 mm (left of centre)
+        cut_y  = -CO_H / 2 + (WALL + GAP) / 2
+        cz     = BOARD_Z + BOARD_T + USB_H / 2
+        with Locations((usb_cx, cut_y, cz)):
             Box(USB_W + 1.0,
                 WALL + GAP + 0.02,
                 USB_H + 1.0,
@@ -199,11 +201,9 @@ def make_case_lid() -> Part:
             with Locations((sign * dimple_x, dimple_y, lid_t)):
                 Sphere(DETENT_R + SLIDE_GAP, mode=Mode.SUBTRACT)
 
-        # Semicircular notch on +Y end face (cylinder centred on edge → half cuts in).
+        # Semicircular finger notch on both end faces.
         with Locations((0, lid_offset_y + lid_h / 2, 0)):
             Cylinder(FINGER_R, lid_t + 0.02, align=_MIN, mode=Mode.SUBTRACT)
-
-        # Semicircular notch on −Y end face.
         with Locations((0, lid_offset_y - lid_h / 2, 0)):
             Cylinder(FINGER_R, lid_t + 0.02, align=_MIN, mode=Mode.SUBTRACT)
 
