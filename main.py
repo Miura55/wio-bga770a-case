@@ -21,7 +21,7 @@ Output:
 """
 
 from build123d import (
-    Align, Axis, Box, BuildPart, Cylinder, Locations, Mode, Part,
+    Align, Axis, Box, BuildPart, Cylinder, Locations, Mode, Part, Sphere,
     export_stl, export_step, fillet,
 )
 from pathlib import Path
@@ -38,39 +38,42 @@ HOLE_D = 3.0
 HOLES  = [                              # (x from left edge, y from bottom edge)
     (3.6,             2.9),             # bottom-left
     (BOARD_W - 3.4,   2.9),             # bottom-right
-    (3.6,             2.9 + 45.9),      # top-left  (y = 48.8)
-    (BOARD_W - 3.4,   2.9 + 45.9),     # top-right
+    (3.9,             BOARD_H - 3.9),   # top-left  (y = 50.9)
+    (BOARD_W - 3.9,   BOARD_H - 3.9),   # top-right (y = 50.9)
 ]
 
-# Left-side Grove connectors (4-pin 2 mm pitch)
-GROVE_Y      = [3.9, 14.6, 29.0, 41.9]  # Y centre from board bottom edge
-GROVE_BODY_W = 10.0   # connector body width along board Y-axis
-GROVE_H      = 5.5    # connector height above PCB top surface
+# Bottom USB Type-C connector
+USB_W  = 10.0   # width (Type-C ~9mm + clearance)
+USB_H  = 4.5    # height above PCB surface (Type-C ~3.5mm + clearance)
 
-# Bottom 2-pin screw terminal
-TERM_W = 18.3   # width – from drawing
-TERM_H = 9.0    # height above PCB surface (estimated)
+# Left-side Grove connectors (tallest component)
+GROVE_H = 10.5  # height above PCB surface — taller than USB, sets CI_D
 
 # ── Case parameters ───────────────────────────────────────────────────────────
 
 WALL      = 2.5    # wall thickness
 FLOOR     = 2.0    # bottom floor thickness
 GAP       = 0.3    # clearance between board edge and inner wall
-LID_T     = 2.0    # lid plate thickness
-LID_LIP_D = 3.0    # depth of inner locating lip on lid
-BOSS_OD   = 6.0    # mounting boss outer diameter
-BOSS_H    = 5.0    # boss height – PCB bottom face rests on top of boss
-BOSS_ID   = 3.2    # boss through-hole for M3 self-tapping screw
-TOP_CLEAR = 2.0    # air gap above tallest component
+BOSS_OD     = 6.0    # mounting boss outer diameter
+BOSS_H      = 5.0    # boss height – PCB bottom face rests on top of boss
+BOSS_ID     = 3.2    # boss through-hole for M3 self-tapping screw
+TOP_CLEAR   = 2.0    # air gap above tallest component
+RAIL_W      = 1.2    # rail groove depth from inner wall face (X direction)
+RAIL_H      = 2.5    # rail groove height in Z
+RAIL_LIP    = 1.5    # wall material above groove — closes the channel top
+SLIDE_GAP   = 0.3    # clearance for smooth lid sliding
+PULL_TAB    = 0.0    # extra lid length at open end (+Y) for gripping
+DETENT_R    = 0.6    # radius of spherical detent nub on rail LIP bottom
+FINGER_R    = 4.0    # radius of semicircular finger notch on lid ends
 
 # Derived dimensions
-COMP_H_MAX = max(GROVE_H, TERM_H)               # = 9.0
+COMP_H_MAX = max(USB_H, GROVE_H)               # = 10.5 (Grove is tallest)
 CI_W = BOARD_W + 2 * GAP                         # case inner width  = 48.7
 CI_H = BOARD_H + 2 * GAP                         # case inner height = 55.4
 CI_D = BOSS_H + BOARD_T + COMP_H_MAX + TOP_CLEAR  # case inner depth  = 17.6
 CO_W = CI_W + 2 * WALL                           # case outer width  = 53.7
 CO_H = CI_H + 2 * WALL                           # case outer height = 60.4
-CO_D = CI_D + FLOOR                              # case outer depth  = 19.6
+CO_D = CI_D + FLOOR + RAIL_H + RAIL_LIP          # inner + floor + groove channel + lip
 BOARD_Z = FLOOR + BOSS_H                         # Z of PCB bottom face = 7.0
 
 # XY-centred, Z bottom at placement point
@@ -101,93 +104,105 @@ def make_pcb() -> Part:
 
 def make_case_bottom() -> Part:
     """
-    Lower case half.
+    Lower case half with slide-lid rails.
     XY-centred; Z = 0 at outer bottom face.
     PCB bottom face sits at Z = FLOOR + BOSS_H = 7.0 mm.
+    +Y wall is open (slide entry); −Y wall is closed (USB opening there).
+    Rail grooves run along Y on the inner face of the left (+X) and right (−X) walls.
 
     Features:
-    • Rounded outer corners (fillet radius = BOARD_FILLET + WALL)
-    • Hollow interior pocket (FLOOR remains solid)
-    • M3 mounting bosses at PCB hole positions
-    • Through-holes for M3 self-tapping screws
-    • Left-wall openings for 4× Grove connectors
-    • Bottom-wall opening for the 2-pin screw terminal
+    • Rounded outer corners
+    • Hollow interior pocket (FLOOR solid)
+    • M3 mounting bosses and through-holes
+    • −Y wall opening for USB Type-C connector
+    • Rail groove cut into left/right inner wall at top (for sliding lid)
+    • +Y wall absent (open end for slide entry)
     """
     with BuildPart() as bp:
-        # 1 – outer shell
+        # 1 – outer shell (−Y wall closed, +Y wall will be opened)
         Box(CO_W, CO_H, CO_D, align=_MIN)
         fillet(bp.edges().filter_by(Axis.Z), BOARD_FILLET + WALL)
 
-        # 2 – hollow interior from FLOOR upward
+        # 2 – hollow interior from FLOOR all the way to case top.
+        # LIP (Z = CO_D-RAIL_LIP ~ CO_D) exists only in the outer wall ring
+        # (X = ±CI_W/2 ~ ±CO_W/2), which this CI_W-wide cut never touches.
         with Locations((0, 0, FLOOR)):
-            Box(CI_W, CI_H, CI_D + 0.01, align=_MIN, mode=Mode.SUBTRACT)
+            Box(CI_W, CI_H, CO_D - FLOOR + 0.01, align=_MIN, mode=Mode.SUBTRACT)
 
-        # 3 – mounting bosses (union inside pocket)
+        # 3 – slot in +Y wall at groove level — centred on the wall mid-plane
+        groove_z = CO_D - RAIL_LIP - RAIL_H
+        wall_mid_y = CI_H / 2 + WALL / 2
+        with Locations((0, wall_mid_y, groove_z + RAIL_H / 2)):
+            Box(CI_W + 2 * RAIL_W, WALL + 0.02, RAIL_H, mode=Mode.SUBTRACT)
+
+        # 4 – mounting bosses
         for hx, hy in HOLES:
             cx, cy = _bc(hx, hy)
             with Locations((cx, cy, FLOOR)):
                 Cylinder(BOSS_OD / 2, BOSS_H, align=_MIN)
 
-        # 4 – M3 screw through-holes (floor + boss)
+        # 5 – M3 blind holes in boss tops (screw enters from above through PCB hole)
         for hx, hy in HOLES:
             cx, cy = _bc(hx, hy)
-            with Locations((cx, cy, 0)):
-                Cylinder(BOSS_ID / 2, CO_D + 0.01, align=_MIN, mode=Mode.SUBTRACT)
+            with Locations((cx, cy, FLOOR)):
+                Cylinder(BOSS_ID / 2, BOSS_H + 0.01, align=_MIN, mode=Mode.SUBTRACT)
 
-        # 5 – left wall: Grove connector openings
-        #     Each opening spans full wall+gap depth so cables can reach the PCB edge.
-        cut_x = -CO_W / 2 + (WALL + GAP) / 2
-        for gy in GROVE_Y:
-            cy  = gy - BOARD_H / 2                  # Y centre in case coords
-            cz  = BOARD_Z + BOARD_T + GROVE_H / 2   # Z centre of opening
-            with Locations((cut_x, cy, cz)):
-                Box(WALL + GAP + 0.02,
-                    GROVE_BODY_W + 1.0,
-                    GROVE_H + 1.0,
-                    mode=Mode.SUBTRACT)
-
-        # 6 – bottom wall: screw terminal opening
-        cut_y = -CO_H / 2 + (WALL + GAP) / 2
-        cz    = BOARD_Z + BOARD_T + TERM_H / 2
-        with Locations((0, cut_y, cz)):
-            Box(TERM_W + 1.0,
+        # 6 – −Y wall: USB Type-C opening
+        # X centre: 18.3 mm from left board edge → board-centre coords
+        usb_cx = 18.3 - BOARD_W / 2   # = -5.75 mm (left of centre)
+        cut_y  = -CO_H / 2 + (WALL + GAP) / 2
+        cz     = BOARD_Z + BOARD_T + USB_H / 2
+        with Locations((usb_cx, cut_y, cz)):
+            Box(USB_W + 1.0,
                 WALL + GAP + 0.02,
-                TERM_H + 1.0,
+                USB_H + 1.0,
                 mode=Mode.SUBTRACT)
+
+        # 7 – rail grooves on left (+X) and right (−X) walls.
+        groove_bot_z = FLOOR + CI_D
+        for sign in (+1, -1):
+            groove_cx = sign * (CI_W / 2 + RAIL_W / 2)
+            with Locations((groove_cx, 0, groove_bot_z + RAIL_H / 2)):
+                Box(RAIL_W, CI_H, RAIL_H, mode=Mode.SUBTRACT)
+
+        # 8 – spherical detent nubs on LIP bottom inside each rail groove.
+        nub_z  = CO_D - RAIL_LIP
+        nub_y  = -CI_H / 2 + DETENT_R + 2.0
+        for sign in (+1, -1):
+            nub_x = sign * (CI_W / 2 + RAIL_W / 2)
+            with Locations((nub_x, nub_y, nub_z)):
+                Sphere(DETENT_R)
 
     return bp.part
 
 
 def make_case_lid() -> Part:
     """
-    Flat lid with an inner locating lip.
-    Print face-down (plate at Z = 0, lip at Z = LID_T pointing up).
-    Flip when assembling – the lip slides inside the case rim.
-
-    M3 screw holes are at the same XY positions as the boss through-holes.
+    Slide lid: flat plate that slots into the enclosed channel grooves.
+    The grooves are closed top and bottom, so the lid cannot shift in Z.
+    Width fits groove-to-groove with SLIDE_GAP clearance each side.
+    Thickness fits groove height with SLIDE_GAP clearance top and bottom.
+    Length matches inner cavity (CI_H); finger notches on both ends provide grip.
     """
-    lip_w  = CI_W - 0.6        # outer lip width  (0.3 mm clearance each side)
-    lip_h  = CI_H - 0.6        # outer lip height
-    lip_iw = lip_w - 2 * WALL  # inner hollow width
-    lip_ih = lip_h - 2 * WALL  # inner hollow height
+    lid_t = RAIL_H - 2 * SLIDE_GAP               # fits groove height with gap top+bottom
+    lid_w = CI_W + 2 * RAIL_W - 2 * SLIDE_GAP    # fits groove width with gap each X side
+    lid_h = CI_H                                  # spans inner cavity; notches allow gripping
 
     with BuildPart() as bp:
-        # 1 – flat plate
-        Box(CO_W, CO_H, LID_T, align=_MIN)
-        fillet(bp.edges().filter_by(Axis.Z), BOARD_FILLET + WALL)
+        Box(lid_w, lid_h, lid_t, align=_MIN)
 
-        # 2 – locating lip (hollow rectangular tube above the plate)
-        with Locations((0, 0, LID_T)):
-            Box(lip_w, lip_h, LID_LIP_D, align=_MIN)
-            # hollow the lip
-            Box(lip_iw, lip_ih, LID_LIP_D + 0.01, align=_MIN, mode=Mode.SUBTRACT)
+        # Spherical detent dimples on top face matching case nub positions.
+        dimple_x = CI_W / 2 + RAIL_W / 2
+        dimple_y = -CI_H / 2 + DETENT_R + 2.0
+        for sign in (+1, -1):
+            with Locations((sign * dimple_x, dimple_y, lid_t)):
+                Sphere(DETENT_R + SLIDE_GAP, mode=Mode.SUBTRACT)
 
-        # 3 – M3 clearance holes through plate + lip base
-        for hx, hy in HOLES:
-            cx, cy = _bc(hx, hy)
-            with Locations((cx, cy, 0)):
-                Cylinder(BOSS_ID / 2, LID_T + LID_LIP_D + 0.01,
-                         align=_MIN, mode=Mode.SUBTRACT)
+        # Semicircular finger notch on both end faces.
+        with Locations((0, lid_h / 2, 0)):
+            Cylinder(FINGER_R, lid_t + 0.02, align=_MIN, mode=Mode.SUBTRACT)
+        with Locations((0, -lid_h / 2, 0)):
+            Cylinder(FINGER_R, lid_t + 0.02, align=_MIN, mode=Mode.SUBTRACT)
 
     return bp.part
 
