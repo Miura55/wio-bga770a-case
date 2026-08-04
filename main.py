@@ -43,8 +43,11 @@ HOLES  = [                              # (x from left edge, y from bottom edge)
 ]
 
 # Bottom USB Type-C connector
-USB_W = 10.0   # width (Type-C ~9mm + clearance)
-USB_H = 4.5    # height above PCB surface (Type-C ~3.5mm + clearance)
+USB_W  = 10.0   # width (Type-C ~9mm + clearance)
+USB_H  = 4.5    # height above PCB surface (Type-C ~3.5mm + clearance)
+
+# Left-side Grove connectors (tallest component)
+GROVE_H = 10.5  # height above PCB surface — taller than USB, sets CI_D
 
 # ── Case parameters ───────────────────────────────────────────────────────────
 
@@ -64,7 +67,7 @@ DETENT_R    = 0.6    # radius of spherical detent nub on rail LIP bottom
 FINGER_R    = 4.0    # radius of semicircular finger notch on lid ends
 
 # Derived dimensions
-COMP_H_MAX = USB_H                              # = 4.5
+COMP_H_MAX = max(USB_H, GROVE_H)               # = 10.5 (Grove is tallest)
 CI_W = BOARD_W + 2 * GAP                         # case inner width  = 48.7
 CI_H = BOARD_H + 2 * GAP                         # case inner height = 55.4
 CI_D = BOSS_H + BOARD_T + COMP_H_MAX + TOP_CLEAR  # case inner depth  = 17.6
