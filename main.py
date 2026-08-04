@@ -182,20 +182,14 @@ def make_case_lid() -> Part:
     The grooves are closed top and bottom, so the lid cannot shift in Z.
     Width fits groove-to-groove with SLIDE_GAP clearance each side.
     Thickness fits groove height with SLIDE_GAP clearance top and bottom.
-    +Y end extends PULL_TAB beyond the case for gripping.
+    Length matches inner cavity (CI_H); finger notches on both ends provide grip.
     """
     lid_t = RAIL_H - 2 * SLIDE_GAP               # fits groove height with gap top+bottom
     lid_w = CI_W + 2 * RAIL_W - 2 * SLIDE_GAP    # fits groove width with gap each X side
-    lid_h = CO_H + PULL_TAB                       # covers full case length + pull tab
-
-    # Lid is offset +Y by PULL_TAB/2 so:
-    #   −Y end aligns with case −Y outer wall  (leading / closed end)
-    #   +Y end extends PULL_TAB beyond case +Y wall (pull tab)
-    lid_offset_y = PULL_TAB / 2
+    lid_h = CI_H                                  # spans inner cavity; notches allow gripping
 
     with BuildPart() as bp:
-        with Locations((0, lid_offset_y, 0)):
-            Box(lid_w, lid_h, lid_t, align=_MIN)
+        Box(lid_w, lid_h, lid_t, align=_MIN)
 
         # Spherical detent dimples on top face matching case nub positions.
         dimple_x = CI_W / 2 + RAIL_W / 2
@@ -205,9 +199,9 @@ def make_case_lid() -> Part:
                 Sphere(DETENT_R + SLIDE_GAP, mode=Mode.SUBTRACT)
 
         # Semicircular finger notch on both end faces.
-        with Locations((0, lid_offset_y + lid_h / 2, 0)):
+        with Locations((0, lid_h / 2, 0)):
             Cylinder(FINGER_R, lid_t + 0.02, align=_MIN, mode=Mode.SUBTRACT)
-        with Locations((0, lid_offset_y - lid_h / 2, 0)):
+        with Locations((0, -lid_h / 2, 0)):
             Cylinder(FINGER_R, lid_t + 0.02, align=_MIN, mode=Mode.SUBTRACT)
 
     return bp.part
